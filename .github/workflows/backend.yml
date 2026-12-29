@@ -1,0 +1,70 @@
+name: Verify and deploy VietReceipt
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: test-only
+        ports:
+          - 5432:5432
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 3s --health-retries 10
+    env:
+      TEST_VIETRECEIPT_DATABASE_URL: postgresql://postgres:test-only@localhost:5432/postgres
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Restore and verify OCR release
+        run: |
+          export VIETRECEIPT_RUNTIME="$RUNNER_TEMP/vietreceipt-runtime"
+          echo "VIETRECEIPT_RUNTIME=$VIETRECEIPT_RUNTIME" >> "$GITHUB_ENV"
+          archive="$RUNNER_TEMP/vietreceipt-ocr-v1.zip"
+          curl -fsSL --retry 3 -o "$archive" https://github.com/phamduyductam-design/VietReceipt-models/releases/download/v1.0.0/vietreceipt-ocr-v1.zip
+          echo "d0da01693a13ffc7578237ea910223c1643d6c276a0c19628d3bafd7240839ec  $archive" | sha256sum --check
+          unzip -q "$archive" -d "$VIETRECEIPT_RUNTIME"
+          ln -s "$VIETRECEIPT_RUNTIME/models" backend/models
+      - name: Check web build and API against PostgreSQL
+        run: |
+          node --check web/app.js
+          node build.mjs
+          pip install pytest 'psycopg[binary]==3.3.4' fastapi==0.168.3 python-multipart==0.0.37 pyyaml==6.0.2 pillow==10.4.0 openpyxl==3.1.5 rapidfuzz==3.14.5 httpx==0.29.0
+          cd backend
+          python -m pytest -q
+      - name: Check whether Modal deployment is configured
+        id: deploy
+        if: github.repository == 'phamduyductam-design/vietreceipt-deploy' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        env:
+          ENABLED: ${{ secrets.MODAL_TOKEN_ID != '' && secrets.MODAL_TOKEN_SECRET != '' }}
+        run: |
+          echo "enabled=$ENABLED" >> "$GITHUB_OUTPUT"
+          if [ "$ENABLED" != true ]; then echo "::notice::Modal credentials not configured. Production OCR unchanged."; fi
+      - name: Deploy production backend
+        if: steps.deploy.outputs.enabled == 'true'
+        working-directory: backend
+        env:
+          MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+          MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+          VIETRECEIPT_FOOTER_SCAN: fast
+          VIETRECEIPT_FOOTER_DETECTOR: server
+        run: |
+          : "${MODAL_TOKEN_ID:?Configure MODAL_TOKEN_ID in repository secrets}"
+          : "${MODAL_TOKEN_SECRET:?Configure MODAL_TOKEN_SECRET in repository secrets}"
+          pip install modal==1.7.1
+          python -m modal run modal_app.py::verify_database
+          python -m modal deploy modal_app.py
+          status=$(curl -sS --retry 3 -o /dev/null -w '%{http_code}' https://phamduyductam-design--vietreceipt-web.us-east.modal.run/receipts/summary)
+          test "$status" = 401

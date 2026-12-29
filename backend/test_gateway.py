@@ -26,7 +26,7 @@ def setup(monkeypatch):
 def test_public_endpoints(setup):
     client, origin, headers = setup
     assert client.get("/health").json() == {"ready": True}
-    for path in ("/docs", "/predict-batch", "/openapi.json"):
+    for path in ("/docs", "/openapi.json"):
         assert client.get(path).status_code == 404
     result = client.post(
         "/predict", files={"file": ("demo.jpg", b"data")}, headers=headers
@@ -61,3 +61,22 @@ def test_cors(setup):
             },
         )
         assert resp.status_code == expected
+
+
+def test_batch_returns_error_per_image(monkeypatch):
+    from fastapi import HTTPException
+    monkeypatch.setenv("WEB_ORIGIN", "http://localhost:8080")
+    token = secrets.token_urlsafe(24)
+    monkeypatch.setenv("OCR_ACCESS_CODE", token)
+    import gateway
+
+    async def predict(file: UploadFile):
+        if file.filename == "bad.jpg":
+            raise HTTPException(422, "Invalid image")
+        return {"length": len(await file.read())}
+
+    client = TestClient(importlib.reload(gateway).create_app(predict))
+    res = client.post("/predict-batch", files=[("files", ("bad.jpg", b"!")), ("files", ("ok.jpg", b"ok"))],
+                      headers={"Authorization": "Bearer " + token})
+    assert res.json()["results"] == [{"filename": "bad.jpg", "status": 422},
+                                     {"filename": "ok.jpg", "status": 200, "result": {"length": 2}}]

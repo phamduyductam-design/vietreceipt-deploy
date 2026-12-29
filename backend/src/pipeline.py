@@ -1,12 +1,13 @@
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
 from io import BytesIO
+import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import perf_counter
 from PIL import Image
 from . import layout, footer, schema, table
-from .config import CFG
+from .config import CFG, path
 from .model_manager import Manager
 from .preprocessing import prepare
 from .resources import missing
@@ -33,6 +34,9 @@ class Pipeline:
     def preload(self):
         with self.models.lock:
             gaps = missing()
+            required = {"header_kie", "table", "footer_kie"} & gaps.keys()
+            if required:
+                raise FileNotFoundError({key: gaps[key] for key in sorted(required)})
             self.models.get("worker")
             if "footer_ocr" not in gaps:
                 self.models.get("native_footer")
@@ -99,7 +103,7 @@ class Pipeline:
             else None
         )
         table_load = None
-        if "table" not in manager.cache:
+        if "table" not in gaps and "table" not in manager.cache:
             table_load = pool.submit(manager.get, "table")
         pair = attempt("preprocessing", lambda: prepare(original, reader))
         if pair is None:
@@ -115,7 +119,10 @@ class Pipeline:
             attempt("prepare_png", lambda: im.save(file, compress_level=1))
 
         paddle_job = None
-        if "footer_ocr" not in gaps:
+        scan_mode = os.getenv("VIETRECEIPT_FOOTER_SCAN", "full")
+        fast_mode = scan_mode == "fast" and max(im.size) > 1100
+        crop_mode = scan_mode == "roi" or fast_mode
+        if "footer_ocr" not in gaps and not crop_mode:
             paddle_job = pool.submit(
                 attempt,
                 "paddle_footer",
@@ -151,6 +158,45 @@ class Pipeline:
             lines = []
         debug["lines"] = lines
         native = paddle_job.result() if paddle_job is not None else None
+        out["footer_scan"] = "full" if paddle_job is not None else None
+        if crop_mode and "footer_ocr" not in gaps:
+            plan = attempt(
+                "footer_crop_plan",
+                lambda: footer.crop_plan(layout.fallback(lines, {}, im.size), im.size, learned=fast_mode),
+            )
+            if plan is not None:
+                roi, expected, has_paid_check = plan
+                scan_args = {"roi": roi, "explicit_crop": fast_mode}
+                protect_vat = fast_mode and footer.has_vat_cue(lines)
+                if fast_mode and not protect_vat:
+                    scan_args["max_side"] = 1200
+                def crop_candidate(mobile=False):
+                    suffix = "_mobile" if mobile else ""
+                    result = attempt(
+                        f"paddle_footer_roi{suffix}",
+                        lambda: manager.call("footer", worker_key="native_footer", image=img,
+                                             mobile=mobile, **scan_args),
+                    )
+                    # Preserve whole-page foreign currency and item extraction.
+                    if (footer.crop_agrees(result, expected, has_paid_check, allow_payment_cue=fast_mode)
+                            and not read_foreign_footer(result["page_rows"])):
+                        return result
+                    return None
+
+                if (fast_mode and not protect_vat and os.getenv("VIETRECEIPT_FOOTER_DETECTOR") == "mobile"
+                        and (path("footer_models") / "PP-OCRv5_mobile_det/inference.pdiparams").is_file()):
+                    native = crop_candidate(mobile=True)
+                if native is None:
+                    native = crop_candidate()
+                if native is not None:
+                    out["footer_scan"] = "roi"
+                    out["footer_detector"] = native["detector"]
+            if native is None:
+                native = attempt(
+                    "paddle_footer",
+                    lambda: manager.call("footer", worker_key="native_footer", image=img),
+                )
+                out["footer_scan"] = "full"
         if manager.fallback_reason:
             debug["paddle_fallback"] = manager.fallback_reason
             warnings.append("oneDNN không khả dụng. PaddleOCR dùng CPU ở chế độ tương thích.")
@@ -174,11 +220,11 @@ class Pipeline:
             predictor = table_load.result() if table_load is not None else manager.get("table")
             return predictor.predict(im)
 
-        raw = (
-            {"rows": [], "source": "PaddleOCR_footer_page"}
-            if fuel
-            else attempt("table", predict_table, {"rows": []})
-        )
+        raw = {"rows": []}
+        if fuel:
+            raw["source"] = "PaddleOCR_footer_page"
+        elif "table" not in gaps:
+            raw = attempt("table", predict_table, raw)
         debug["table"] = raw
         zones = None
         if "layout" not in gaps:
@@ -270,13 +316,12 @@ class Pipeline:
                 warnings.append("Tên thu ngân trùng số điện thoại. Xem bản KIE gốc ở debug.header.")
                 h["cashier_name"] = None
 
-        attempt("header", read_header)
+        if "header_kie" not in gaps:
+            attempt("header", read_header)
 
         def read_footer():
-            classifier = manager.get("footer")
-            reader_rows = footer.read_lines(zones, lines, name, source)
             if foreign:
-                debug["footer"] = dict(reader_lines=reader_rows, **foreign)
+                debug["footer"] = foreign
                 for field in (
                     "currency",
                     "total_amount",
@@ -289,16 +334,32 @@ class Pipeline:
                 out["footer"]["tax_amount"] = foreign.get("vat")
                 if foreign["conflict"]:
                     warnings.append("Các dòng thanh toán có đơn vị hoặc số tiền mâu thuẫn.")
+                out["footer_status"] = (
+                    "READ" if foreign["total_amount"] is not None else "NEEDS_REVIEW"
+                )
                 return
+            if "footer_kie" in gaps:
+                return
+            classifier = manager.get("footer")
+            reader_rows = footer.read_lines(zones, lines, name, source)
             paddle_rows = []
             if native:
                 from footer_kie import read_paddle_footer_lines
 
                 paddle_rows = read_paddle_footer_lines(native, file, source)
             rows = paddle_rows or reader_rows
-            if not rows:
-                raise ValueError("Không có dòng Footer được gán vùng.")
-            if CFG["footer_ocr_mode"] != "reader":
+            neighbors = footer.adjacent_payment_rows(native, reader_rows=reader_rows)
+            if not rows and not neighbors:
+                has_region = any(region["label"] == "footer" for region in zones["regions"])
+                if has_region:
+                    out["footer_status"] = "NEEDS_REVIEW"
+                elif lines or (native and native.get("page_rows")):
+                    out["footer_status"] = "NO_FOOTER"
+                return
+            mode = CFG["footer_ocr_mode"]
+            if "footer_tuned" in gaps and mode == "tuned":
+                mode = "base"
+            if rows and mode != "reader" and "header_ocr" not in gaps:
                 # Original rereader uses the Reader's normalized coordinates and unrotated PNG.
                 import json
 
@@ -328,11 +389,13 @@ class Pipeline:
                 rows = attempt(
                     "reread_footer",
                     lambda: manager.call(
-                        "reread", image=img, lines=rows, footer=native, mode=CFG["footer_ocr_mode"]
+                        "reread", image=img, lines=rows, footer=native, mode=mode
                     ),
                     rows,
                 )
-            values, trace = footer.classify(classifier, rows)
+            # Neighbor rows have page-level evidence only. Do not feed them to
+            # VietOCR, which expects exact component boxes from one OCR source.
+            values, trace = footer.classify(classifier, neighbors + rows)
             other = (
                 "original_reader_words"
                 if debug.get("reader_selection") == "local_contrast"
@@ -343,33 +406,39 @@ class Pipeline:
             if reader_rows and rows is not reader_rows:
                 fallback, source_trace = footer.classify(classifier, reader_rows)
                 trace["reader_comparison"] = source_trace
-                for key, value in fallback.items():
-                    canonical = footer.ALIASES.get(key, key)
-                    field = trace["fields"].get(canonical, {})
-                    if values[key] is None and field.get("status") != "AMBIGUOUS":
+                for key, field in trace["fields"].items():
+                    value = fallback[key]
+                    if values[key] is None and (
+                        field["status"] != "AMBIGUOUS"
+                        and field.get("reason") != "UNSUPPORTED_CURRENCY"
+                        and not (key == "total_amount" and trace["payment"]["status"] == "AMBIGUOUS")
+                    ):
                         values[key] = value
                         if value is not None:
                             trace.setdefault("reader_fills", []).append(key)
                     elif value is not None and value != values[key]:
                         trace.setdefault("reader_conflicts", {})[key] = value
-                if "total_amount" in trace.get("reader_conflicts", {}):
-                    warnings.append("Hai lượt OCR đọc tổng thanh toán khác nhau. Kiểm tra ảnh gốc.")
+                if trace.get("reader_conflicts"):
+                    warnings.append("Hai lượt OCR đọc trường thanh toán khác nhau. Kiểm tra ảnh gốc.")
+            footer.synchronize_aliases(values)
             trace["paddle_source_lines"] = paddle_rows
             debug["footer"] = trace
             warnings.extend(trace["notes"])
             out["footer"].update(values)
+            out["footer_field_status"] = {
+                key: (
+                    "CONFLICT" if key in trace.get("reader_conflicts", {})
+                    else field["status"] if values[key] is None
+                    else "PRESENT"
+                )
+                for key, field in trace["fields"].items()
+            }
+            disputed = any(
+                trace["fields"][key]["status"] == "AMBIGUOUS"
+                for key in ("subtotal", "pre_tax_amount", "tax_amount", "tax_rate", "discount", "payment_method")
+            )
+            needs_review = values["total_amount"] is None or disputed or trace.get("reader_conflicts")
+            out["footer_status"] = "NEEDS_REVIEW" if needs_review else "READ"
 
         attempt("footer", read_footer)
-        if native and not foreign:
-            from footer_amount import resolve_payable
-
-            payment = attempt(
-                "footer_payment", lambda: resolve_payable(native["text"], zones["rows"])
-            )
-            debug["payment"] = payment
-            if payment and payment["source"] == "PADDLE_FOOTER" and payment["status"] == "PRESENT":
-                if out["footer"]["total_amount"] is None:
-                    out["footer"]["total_amount"] = payment["amount_vnd"]
-                elif out["footer"]["total_amount"] != payment["amount_vnd"]:
-                    warnings.append("Paddle và KIE cho hai tổng tiền khác nhau.")
         return finish()

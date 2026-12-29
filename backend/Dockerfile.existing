@@ -1,4 +1,8 @@
 FROM vietreceipt-full:cpu
 COPY web_api.py gateway.py /app/
-COPY src/web_result.py /app/src/web_result.py
+USER root
+RUN python -m pip install --no-cache-dir "psycopg[binary]==3.3.4"
+USER receipt
+COPY src/ /app/src/
+COPY configs/ /app/configs/
 CMD ["python","-m","uvicorn","web_api:app","--host","0.0.0.0","--port","8000","--workers","1"]

@@ -13,8 +13,13 @@ if modal.is_local():
     runtime = Path(os.environ["VIETRECEIPT_RUNTIME"]).resolve()
     web_image = (
         modal.Image.debian_slim(python_version="3.11")
-        .pip_install("fastapi==0.168.3", "python-multipart==0.0.37")
+        .pip_install(
+            "fastapi==0.168.3", "python-multipart==0.0.37", "psycopg[binary]==3.3.4",
+            "pyyaml==6.0.2", "pillow==10.4.0", "openpyxl==3.1.5",
+        )
         .add_local_file(root / "gateway.py", "/root/gateway.py")
+        .add_local_dir(root / "src", "/root/src", ignore=["**/__pycache__/**", "**/*.pyc"])
+        .add_local_file(root / "configs/config.yaml", "/root/configs/config.yaml")
     )
     engine_image = (
         modal.Image.from_registry("python:3.11-slim-bookworm")
@@ -27,6 +32,8 @@ if modal.is_local():
                 "UV_LINK_MODE": "copy",
                 "UV_NO_CACHE": "1",
                 "VIETRECEIPT_CPUS": "4",
+                "VIETRECEIPT_FOOTER_SCAN": os.getenv("VIETRECEIPT_FOOTER_SCAN", "full"),
+                "VIETRECEIPT_FOOTER_DETECTOR": os.getenv("VIETRECEIPT_FOOTER_DETECTOR", "server"),
             }
         )
         .apt_install(
@@ -71,7 +78,7 @@ if modal.is_local():
     timeout=130,
     retries=0,
 )
-def recognize(data: bytes):
+def recognize(data: bytes, filename: str):
     # The model cache lives for this container only. One invoice at a time.
     import sys
 
@@ -84,7 +91,7 @@ def recognize(data: bytes):
         pipeline = Pipeline()
         pipeline.preload()
         _pipeline = pipeline
-    result = _pipeline.predict(data, "receipt.jpg")
+    result = _pipeline.predict(data, filename)
     return response(result) if "transform" in result else None
 
 
@@ -97,7 +104,7 @@ def recognize(data: bytes):
     min_containers=0,
     max_containers=1,
     scaledown_window=10,
-    timeout=145,
+    timeout=290,
     memory=512,
 )
 @modal.concurrent(max_inputs=6)
@@ -120,7 +127,7 @@ def web():
             if not data.startswith((b"\xff\xd8\xff", b"\x89PNG\r\n\x1a\n")):
                 raise HTTPException(422, "Invalid image")
             try:
-                result = await asyncio.wait_for(recognize.remote.aio(data), timeout=135)
+                result = await asyncio.wait_for(recognize.remote.aio(data, (file.filename or "receipt.jpg")[:255]), timeout=135)
             except TimeoutError:
                 raise HTTPException(504, "Timeout") from None
             except Exception:  # noqa: BLE001 - keep worker exceptions private
@@ -130,3 +137,16 @@ def web():
             return result
 
     return create_app(predict)
+
+
+@app.function(image=web_image, secrets=[modal.Secret.from_name(
+    "vietreceipt-access", required_keys=["OCR_ACCESS_CODE"]
+)])
+def verify_database():
+    """Preflight the production gateway's database before switching web versions."""
+    from src.receipt_api import configured_store
+
+    store = configured_store()
+    if store is None:
+        raise RuntimeError("Configure VIETRECEIPT_DATABASE_URL in vietreceipt-access")
+    store.list(1, 0)

@@ -1,5 +1,19 @@
 name: vietreceipt-vercel
 services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: vietreceipt
+      POSTGRES_USER: vietreceipt
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Missing POSTGRES_PASSWORD}
+    volumes:
+      - receipt_db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "vietreceipt", "-d", "vietreceipt"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
   ocr:
     build:
       context: .
@@ -12,6 +26,15 @@ services:
       OCR_ACCESS_CODE: ${OCR_ACCESS_CODE:?Missing OCR_ACCESS_CODE}
       VIETRECEIPT_PRELOAD: "1"
       VIETRECEIPT_CAPACITY: "2"
+      PGHOST: db
+      PGDATABASE: vietreceipt
+      PGUSER: vietreceipt
+      PGPASSWORD: ${POSTGRES_PASSWORD:?Missing POSTGRES_PASSWORD}
+      VIETRECEIPT_FOOTER_SCAN: ${VIETRECEIPT_FOOTER_SCAN:-full}
+      VIETRECEIPT_FOOTER_DETECTOR: ${VIETRECEIPT_FOOTER_DETECTOR:-server}
+    depends_on:
+      db:
+        condition: service_healthy
     ports:
       - "127.0.0.1:${OCR_PORT:-8000}:8000"
     healthcheck:
@@ -21,3 +44,5 @@ services:
       retries: 4
       start_period: 120s
     restart: unless-stopped
+volumes:
+  receipt_db:

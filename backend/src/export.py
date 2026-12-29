@@ -61,8 +61,9 @@ LABELS = dict(
     cashier_name="Thu ngân",
     total_quantity="Tổng số lượng",
     subtotal="Tiền hàng",
+    pre_tax_amount="Tiền trước thuế",
     discount="Giảm giá",
-    vat="Thuế GTGT",
+    vat="Tiền thuế GTGT",
     service_charge="Phụ phí",
     total_amount="Tổng thanh toán",
     customer_paid="Khách đưa",
@@ -118,6 +119,7 @@ def excel(result):
         "Nhật ký",
         ["Nguồn", "Giá trị"],
         [["Trạng thái", result["status"]]]
+        + ([["Trạng thái Footer", result["footer_status"]]] if "footer_status" in result else [])
         + [["Cảnh báo", s] for s in result["warnings"] + result["validation"]["warnings"]]
         + [[e["module"], e["message"]] for e in result["errors"]]
         + [[key, val] for key, val in result["missing_resources"].items()],

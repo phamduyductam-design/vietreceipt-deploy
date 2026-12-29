@@ -76,6 +76,14 @@ Mở [giao diện](http://127.0.0.1:8080), chọn ảnh và nhập mã. Khi th�
 
 ## Thành phần
 
+Backend có thể lưu và duyệt lịch sử hóa đơn trên PostgreSQL. Xem [hợp đồng API cho frontend](docs/frontend-receipt-api.md) để cấu hình database, đọc danh sách, lưu bản sửa và tải Excel theo phiên bản.
+
 - `web/` và `build.mjs` tạo trang tĩnh và cấu hình kết nối. Build chỉ xuất các tệp giao diện được chỉ định.
 - `backend/web_api.py` cung cấp GET /health và POST /predict, dùng Bearer và trường multipart file. JSON trả về gồm receipt và xlsx dạng base64.
 - `backend/src/` chứa pipeline OCR tối ưu. `backend/api.py` và `backend/app.py` là các điểm vào nội bộ của bản gốc. Khi mở dịch vụ cho web, dùng web_api:app theo Dockerfile.
+
+## Tự triển khai backend sau khi merge
+
+Workflow `.github/workflows/backend.yml` kiểm tra API với PostgreSQL 17, kiểm tra giao diện và xác minh checksum gói model công khai v1.0.0. Pull request chỉ chạy bước kiểm tra. Khi có đủ hai khóa Modal trong GitHub Actions, push lên `main` sẽ chạy thêm bước triển khai với Footer `fast/server` và model có sẵn. Nếu chưa có khóa, workflow chỉ chạy kiểm thử. Vercel tiếp tục build frontend qua Git integration hiện có.
+
+Chủ repo đặt `MODAL_TOKEN_ID` và `MODAL_TOKEN_SECRET` của workspace Modal đang phục vụ VietReceipt trong GitHub Actions secrets. Trên Modal, secret `vietreceipt-access` cần có `OCR_ACCESS_CODE` hiện tại và `VIETRECEIPT_DATABASE_URL` của PostgreSQL bền vững mà Modal kết nối được. Workflow thử kết nối DB trước khi thay bản web. Khi bật PostgreSQL, mọi người dùng chung mã đều xem và sửa được lịch sử chung. Chỉ bật cho nhóm được phép chia sẻ hóa đơn. Sau khi thiết lập secrets, có thể chạy lại workflow trên `main` qua Actions. Hướng dẫn sử dụng các endpoint ở [hợp đồng API](docs/frontend-receipt-api.md).

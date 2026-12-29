@@ -35,6 +35,10 @@ def validate(items, f, vat_included=None, tolerance=None):
     check("Tổng dòng so với tiền hàng", s, sub)
     vat = f.get("vat")
     total = f.get("total_amount")
+    pre_tax, rate = f.get("pre_tax_amount"), f.get("tax_rate")
+    if pre_tax is not None and rate is not None and vat is not None:
+        expected_vat = float(Decimal(str(pre_tax)) * Decimal(str(rate)) / 100)
+        check("Tiền thuế theo thuế suất và tiền trước thuế", expected_vat, vat)
     candidates = {}
     if sub is not None:
         base = (
@@ -49,6 +53,9 @@ def validate(items, f, vat_included=None, tolerance=None):
     if candidates:
         if vat and vat_included is None:
             warnings.append("Chưa rõ VAT đã nằm trong giá. Hiển thị cả hai phương án.")
+            if total is not None and all(abs(candidate - total) > tol for candidate in candidates.values()):
+                # Even the closest interpretation disagrees with the printed payable.
+                calculated = min(candidates.values(), key=lambda candidate: abs(candidate - total))
         elif f.get("tax_rate") and vat is None and vat_included is not True:
             warnings.append("Có thuế suất nhưng thiếu số tiền thuế.")
         else:

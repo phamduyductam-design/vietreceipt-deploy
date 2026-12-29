@@ -43,7 +43,7 @@ def reader():
 
 
 @lru_cache
-def footer_engine(accelerated=True):
+def footer_engine(accelerated=True, mobile=False):
     from paddle_runtime import DETECTION_MODEL, RECOGNITION_MODEL
 
     if os.name == "nt":
@@ -51,14 +51,15 @@ def footer_engine(accelerated=True):
     from paddleocr import PaddleOCR
 
     root = path("footer_models")
+    detector = "PP-OCRv5_mobile_det" if mobile else DETECTION_MODEL
     return PaddleOCR(
         device="cpu",
         cpu_threads=CFG["paddle_threads"],
         enable_mkldnn=accelerated,
         mkldnn_cache_capacity=4,
-        text_detection_model_name=DETECTION_MODEL,
+        text_detection_model_name=detector,
         text_recognition_model_name=RECOGNITION_MODEL,
-        text_detection_model_dir=str(root / DETECTION_MODEL),
+        text_detection_model_dir=str(root / detector),
         text_recognition_model_dir=str(root / RECOGNITION_MODEL),
         use_doc_orientation_classify=False,
         use_doc_unwarping=False,
@@ -72,6 +73,34 @@ def configure_footer():
     os.environ["OMP_NUM_THREADS"] = str(CFG["paddle_threads"])
 
 
+def locate_explicit_crop(lines, shape):
+    """Use printed subtotal and payable rows when the layout cue is too narrow."""
+    from bundles.footer_classifier.classifier_v2 import normalize
+    from footer_kie import amount_vnd, field_values
+    from footer_layout import FooterRegion, group_rows, receipt_text_lines, row_bounds, row_position
+    from .footer import EXPLICIT_FIELDS, EXPLICIT_TOTAL
+
+    rows, height, slope = group_rows(receipt_text_lines(lines))
+    totals = [i for i, row in enumerate(rows)
+              if EXPLICIT_TOTAL.search(normalize(row["text"])) and len(amount_vnd(row["text"])) == 1]
+    if len(totals) != 1:
+        return None
+    subtotal = dict(EXPLICIT_FIELDS)["subtotal"]
+    starts = [i for i in range(totals[0])
+              if subtotal.search(normalize(rows[i]["text"]))
+              and len(field_values("subtotal", rows[i]["text"])) == 1]
+    if len(starts) != 1:
+        return None
+    start = starts[0]
+    boundary = None
+    if start:
+        previous = max(row_position(line, slope) for line in rows[start - 1]["members"])
+        first = min(row_position(line, slope) for line in rows[start]["members"])
+        boundary = (previous + first) / 2
+    return FooterRegion(row_bounds(rows[start:], height, shape, through_bottom=True),
+                        "summary cue", slope, boundary)
+
+
 def dispatch(action, image=None, **kwargs):
     if action == "ready":
         footer_engine(FAST)
@@ -81,7 +110,8 @@ def dispatch(action, image=None, **kwargs):
             Path(image), content_type="image/png", receipt_id=uuid4(), ocr_run_id=uuid4()
         )
     if action == "footer":
-        engine = footer_engine(FAST)
+        mobile = kwargs.get("mobile", False)
+        engine = footer_engine(FAST, mobile=True) if mobile else footer_engine(FAST)
         from paddle_footer import read_footer
 
         from footer_layout import group_rows, line_box
@@ -92,7 +122,32 @@ def dispatch(action, image=None, **kwargs):
         with Image.open(image) as source:
             width, height = source.size
             max_side = CFG.get("footer_max_side", 1800)
-            if max(width, height) <= max_side:
+            roi = kwargs.get("roi")
+            if roi is not None:
+                import numpy as np
+                from paddle_runtime import predict_region
+                from footer_layout import locate_footer, merge_footer_lines
+
+                crop = source.crop(roi).convert("RGB")
+                crop_side = min(max_side, kwargs.get("max_side", max_side))
+                crop.thumbnail((crop_side, crop_side), Image.Resampling.LANCZOS)
+                prediction = predict_region(engine, np.asarray(crop)[:, :, ::-1].copy(), roi)
+                full_lines = prediction["lines"]
+                region = locate_footer(full_lines, (height, width))
+                if kwargs.get("explicit_crop") and (not region or region.method == "bottom-quarter fallback"):
+                    region = locate_explicit_crop(full_lines, (height, width)) or region
+                lines = merge_footer_lines(full_lines, [], region) if region else []
+                result = dict(
+                    box=None if region is None else region.box,
+                    method=None if region is None else region.method,
+                    row_geometry=group_rows(lines)[1:],
+                    lines=lines,
+                    full_lines=full_lines,
+                    layout_input_shape=prediction["ocr_input_shape"],
+                    footer_seconds=prediction["wall_s"],
+                    text="",
+                )
+            elif max(width, height) <= max_side:
                 result = read_footer(engine, Path(image), show_full=True)
             else:
                 with TemporaryDirectory() as folder:
@@ -113,6 +168,7 @@ def dispatch(action, image=None, **kwargs):
                     row_height, slope = result["row_geometry"]
                     result["row_geometry"] = [row_height * sy, slope * sy / sx]
         result["backend"] = "onednn" if FAST else "paddle"
+        result["detector"] = "mobile" if mobile else "server"
         result["threads"] = CFG["paddle_threads"]
         result["coordinate_system"] = "page_pixels_xyxy"
         result["page_rows"] = []

@@ -9,8 +9,9 @@ def empty():
         ),
         items=[],
         footer=dict.fromkeys(
-            "total_quantity subtotal discount vat service_charge total_amount customer_paid change payment_method".split()
+            "total_quantity subtotal pre_tax_amount discount vat tax_rate service_charge total_amount customer_paid change payment_method".split()
         ),
+        footer_status="UNAVAILABLE",
         confidence=dict.fromkeys(("header", "table", "footer")),
         errors=[],
         warnings=[],

@@ -79,7 +79,16 @@ def dispatch(action, **args):
             rec = recognizer()
             with Image.open(args["image"]) as page:
                 for block in blocks:
-                    reading = rec.recognize_crop(crop_polygon(page, block["polygon"]))
+                    try:
+                        crop = crop_polygon(page, block["polygon"])
+                    except ValueError:
+                        # An unreadable crop must not discard other Header fields.
+                        changes.append(dict(
+                            block_id=block["block_id"], previous=block["text"],
+                            text=block["text"], reason="INVALID_CROP_READER_TEXT_KEPT",
+                        ))
+                        continue
+                    reading = rec.recognize_crop(crop)
                     changes.append(
                         dict(block_id=block["block_id"], previous=block["text"], **reading)
                     )
