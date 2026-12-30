@@ -20,3 +20,7 @@ Khi thiếu các tài nguyên này, worker dùng VietOCR gốc và bảng tra r�
 ## Trước khi gộp
 
 Chạy `python -m pytest -q` trong backend với runtime và PostgreSQL thử nghiệm. Kiểm tra thêm ảnh thật qua API ở môi trường staging, bao gồm địa chỉ dài, hóa đơn thiếu Header, Table, Footer và xuất Excel. Đối chiếu với giao diện cũ. Giữ nguyên nhánh chính đến khi được nhóm duyệt.
+
+## Preview PR #2
+
+Riêng alias của nhánh feature/portal-header-v88, khi chưa đặt OCR_API_URL, portal gửi POST /preview-ocr/predict qua Vercel tới /predict trên Modal hiện hành. Vẫn phải nhập mã truy cập OCR. Kết quả có thể ghi vào lịch sử chung. Chỉ dùng ảnh thử nghiệm được phép chia sẻ. Đường này kiểm tra frontend với backend đang hoạt động. Để thử worker mới, đặt OCR_API_URL của staging và cho phép đúng origin trên staging.

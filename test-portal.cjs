@@ -6,24 +6,26 @@ const {chromium}=require('playwright'),fs=require('node:fs'),path=require('node:
  const p=await browser.newPage({viewport:{width:1440,height:980},locale:'vi-VN'})
  const errors=[];p.on('pageerror',e=>{errors.push(e.message);console.log(e.message)})
  p.setDefaultTimeout(3500)
+ const preview=process.env.TEST_PREVIEW==='1'
+ const site=preview?'https://vietreceipt-deploy-git-feature-port-c2ed3b-phamduyductam-design.vercel.app':'https://site.test'
  let requests=0
  await p.route('**/*',async r=>{
  const url=new URL(r.request().url())
- if(url.pathname==='/config.json')return r.fulfill({json:{api:'https://ocr.test'}})
- if(url.hostname==='ocr.test'&&url.pathname==='/predict'){
+ if(url.pathname==='/config.json')return r.fulfill({json:preview?JSON.parse(fs.readFileSync('dist/config.json','utf8')):{api:'https://ocr.test'}})
+ if(url.href===(preview?site+'/preview-ocr/predict':'https://ocr.test/predict')){
   assert.equal(r.request().headers().authorization,'Bearer test-only-00000000')
   requests++
   if(requests===3&&process.env.FIXTURE)return r.fulfill({json:JSON.parse(fs.readFileSync(process.env.FIXTURE,'utf8'))})
   if(requests===2)return r.fulfill({status:422,json:{detail:'test'}})
   return r.fulfill({json:{receipt:{header:{seller_name:'Cửa hàng A',seller_tax_id:'0012345678',invoice_number:'00021',date:'2026-12-20',seller_address:'Hà Nội'},items:[{product_name:'Bút',quantity:2,unit_price:10000,amount:20000}],footer:{total_amount:22000,vat:2000},regions:[{label:'header',original_polygon:[[0,0],[1,0],[1,1]]}]},xlsx:''}})
  }
- if(url.hostname!=='site.test')return r.abort()
+ if(url.origin!==site)return r.abort()
  const file=path.join('dist',path.basename(url.pathname))
  return fs.existsSync(file)?r.fulfill({path:file}):r.fulfill({status:404})
  })
  const act=a=>p.locator('[data-act="'+a+'"]').first().click(),field=k=>p.locator('[data-field="'+k+'"]')
  const shot=async n=>{if(process.env.SHOTS)await p.screenshot({path:path.join(process.env.SHOTS,n+'.png')})}
- await p.goto('https://site.test/portal.html')
+ await p.goto(site+'/portal.html')
  await shot('home')
  assert.equal(await p.locator('.metrics strong').nth(1).textContent(),'133')
  await act('go2');await act('next');await act('prev');await act('tab2')
@@ -39,6 +41,7 @@ const {chromium}=require('playwright'),fs=require('node:fs'),path=require('node:
  await act('go1')
  let file={name:'test.png',mimeType:'image/png',buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRuoAAAAASUVORK5CYII=','base64')}
  await p.locator('#files').setInputFiles([file,{...file,name:'bad.png'}])
+ if(preview)assert.match(await p.locator('dialog[open]').textContent(),/lịch sử chung/)
  await p.fill('#access','test-only-00000000');await p.click('dialog .primary')
  await p.waitForFunction(()=>document.querySelector('[data-field=name]')?.value==='Cửa hàng A')
  assert.equal(await field('number').inputValue(),'00021')
@@ -70,4 +73,3 @@ const {chromium}=require('playwright'),fs=require('node:fs'),path=require('node:
  assert.deepEqual(errors,[]);console.log('Portal checks OK')
  }finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1})
-

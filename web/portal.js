@@ -104,16 +104,18 @@ async function upload(files){
  try{
  const cfg=location.protocol==='file:'?{}:await (await fetch('./config.json',{cache:'no-store'})).json()
  const local=cfg.localHeader===true&&cfg.api==='/local-header'&&localVersion
- api=cfg.api
+ const preview=!cfg.api&&cfg.previewHost&&location.host===cfg.previewHost&&location.protocol==='https:'
+ api=preview?'/preview-ocr':cfg.api
  if(!api){notice='Chưa cấu hình OCR_API_URL. Có thể nhập thủ công hoặc chạy bản build đã kết nối API.';return}
- if(!local&&!token)token=await accessCode()
+ if(preview)token=''
+ if(!local&&!token)token=await accessCode(preview)
  if(!local&&!token){notice='Chưa có mã truy cập. Chọn lại ảnh để nhận diện.';return}
  for(const [i,f] of files.entries()){
  notice=`Đang nhận diện ảnh ${i+1}/${files.length}…`;view()
  let body=new FormData();body.append('file',f)
  try{
  const res=await fetch(api+'/predict',{method:'POST',body:local?f:body,headers:local?{'X-Local-Header':'1'}:{Authorization:'Bearer '+token},signal:AbortSignal.timeout(240000),redirect:'error'})
- if(!res.ok){if(local&&res.status===422)throw Error('Không trích được Header. Thử ảnh rõ phần đầu hóa đơn.');if(res.status===401){token='';notice='Sai mã truy cập. Chọn lại ảnh để thử lại.';break}throw Error('HTTP '+res.status)}
+ if(!res.ok){if(local&&res.status===422)throw Error('Không trích được Header. Thử ảnh rõ phần đầu hóa đơn.');if(res.status===401){token='';notice='Kiểm tra mã truy cập OCR và phiên đăng nhập Vercel. Chọn lại ảnh để thử lại.';break}throw Error('HTTP '+res.status)}
  const payload=await res.json(),x=payload.receipt??payload,h=x.header||{},t=x.footer||{}
  if(!x.header&&!x.items&&!x.footer)throw Error('Phản hồi không có dữ liệu hóa đơn.')
  Object.assign(queue[i],{name:h.seller_name||'',address:h.seller_address,tax:String(h.seller_tax_id??''),phone:h.phone||h.contact_phone,email:h.contact_email,buyer:h.buyer_name,buyerTax:h.buyer_tax_id,cashier:h.cashier_name,template:h.invoice_template_number,number:h.receipt_id||h.invoice_number,symbol:h.invoice_symbol,date:(h.date||h.invoice_date||'').slice(0,10),time:h.time,items:x.items||[],method:t.payment_method,total:t.total_amount??'',vat:t.vat??'',rate:t.tax_rate,adjust:(t.service_charge||0)-(t.discount||0),regions:x.regions,warning:[local?'Header V'+localVersion+' ·':'',x.status==='partial'&&!local?'Nhận diện chưa đầy đủ.':'',...(x.warnings||[]),...(x.validation?.warnings||[])].filter(Boolean).join(' ')})
@@ -194,9 +196,9 @@ function example(){
  const items=[['Giấy in A4 80gsm','Ram',2,65000],['Bút bi xanh 0.5mm','Cây',4,12500],['Sổ tay văn phòng A5','Quyển',1,45000]].map(([product_name,unit,quantity,unit_price])=>({product_name,unit,quantity,unit_price,amount:quantity*unit_price}))
  return {...blank(),name:'CÔNG TY TNHH VĂN PHÒNG PHẨM MẪU',tax:'0000000000',buyerTax:'0000000001',buyer:'CÔNG TY THỬ NGHIỆM VIETRECEIPT',address:'Số 12, đường Mẫu, Hà Nội',number:'00001234',symbol:'C26TVR',template:'1/001',date:'2026-12-26',group:'Văn phòng',file:'Hoa-don-GTGT.svg',src:'sample.svg',method:'Chuyển khoản',total:247500,vat:22500,rate:10,items,regions:[['header',192,460],['table',484,624],['footer',648,752]].map(([label,y,b])=>({label,original_polygon:[[38,y],[602,y],[602,b],[38,b]]}))}
 }
-function accessCode(){
+function accessCode(preview){
  const d=$('dialog')
- d.innerHTML=`<form method="dialog"><h2>Kết nối OCR</h2><p>Ảnh sẽ được gửi đến ${esc(api)}. Mã truy cập chỉ giữ trong bộ nhớ của trang này.</p><label>Mã truy cập <input id="access" autofocus type="password" autocomplete="off" minlength="16" required></label><p class="row"><button value="cancel" formnovalidate>Hủy</button><button class="primary" value="ok">Nhận diện</button></p></form>`
+ d.innerHTML=`<form method="dialog"><h2>Kết nối OCR</h2><p>${preview?'Bản xem trước dùng OCR đang chạy trên Modal của nhóm. Ảnh sẽ được gửi qua Vercel. Kết quả có thể được lưu vào lịch sử chung. Chỉ chọn hóa đơn thử nghiệm được phép chia sẻ.':'Ảnh sẽ được gửi đến '+esc(api)+'.'} Mã truy cập chỉ giữ trong bộ nhớ của trang này.</p><label>Mã truy cập <input id="access" autofocus type="password" autocomplete="off" minlength="13" required></label><p class="row"><button value="cancel" formnovalidate>Hủy</button><button class="primary" value="ok">Nhận diện</button></p></form>`
  d.returnValue=''
  d.showModal()
  return new Promise(resolve=>d.addEventListener('close',()=>{let code=d.returnValue==='ok'?$('#access').value.trim():'';d.replaceChildren();resolve(code)},{once:true}))

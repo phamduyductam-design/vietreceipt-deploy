@@ -21,5 +21,17 @@
         }
       ]
     }
+  ],
+  "rewrites": [
+    {
+      "source": "/preview-ocr/predict",
+      "has": [
+        {
+          "type": "host",
+          "value": "vietreceipt-deploy-git-feature-port-c2ed3b-phamduyductam-design.vercel.app"
+        }
+      ],
+      "destination": "https://phamduyductam-design--vietreceipt-web.us-east.modal.run/predict"
+    }
   ]
 }
