@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="860" viewBox="0 0 640 860">
+<rect width="640" height="860" fill="white"/>
+<g font-family="Arial,sans-serif" fill="#192f46" font-size="13">
+<rect width="640" height="94" fill="#182c50"/>
+<g fill="white"><text x="44" y="41" font-weight="bold" font-size="16">VIETRECEIPT　/　TÀI LIỆU KIỂM THỬ</text><text x="44" y="69">Dữ liệu hư cấu · Không dùng để kê khai hoặc thanh toán</text></g>
+<text x="320" y="147" font-size="22" font-weight="bold" text-anchor="middle">HÓA ĐƠN GIÁ TRỊ GIA TĂNG</text>
+<text x="320" y="172" text-anchor="middle" fill="#b43838">HÓA ĐƠN MẪU · KHÔNG CÓ GIÁ TRỊ PHÁP LÝ</text>
+<rect x="40" y="195" width="560" height="58" fill="#edf4fa"/>
+<text x="54" y="217">Mẫu số　1/001</text><text x="235" y="217">Ký hiệu　C26TVR</text><text x="450" y="217">Số　00001234</text>
+<text x="54" y="239">Ngày lập　26/12/2026</text>
+<text x="50" y="285" fill="#007577" font-weight="bold">THÔNG TIN NGƯỜI BÁN</text>
+<text x="50" y="312">Tên đơn vị bán hàng</text><text x="210" y="312" font-weight="bold">CÔNG TY TNHH VĂN PHÒNG PHẨM MẪU</text>
+<text x="50" y="337">Mã số thuế</text><text x="210" y="337">0000000000</text>
+<text x="50" y="362">Địa chỉ</text><text x="210" y="362">Số 12, đường Mẫu, Hà Nội</text>
+<text x="50" y="397" fill="#007577" font-weight="bold">THÔNG TIN NGƯỜI MUA</text>
+<text x="50" y="423">Tên đơn vị mua</text><text x="210" y="423">CÔNG TY THỬ NGHIỆM VIETRECEIPT</text>
+<text x="50" y="446">Mã số thuế</text><text x="210" y="446">0000000001</text>
+<rect x="40" y="486" width="560" height="30" fill="#143044"/>
+<g fill="white"><text x="58" y="506">Tên hàng hóa, dịch vụ</text><text x="270" y="506">ĐVT</text><text x="350" y="506">SL</text><text x="425" y="506">Đơn giá</text><text x="520" y="506">Thành tiền</text></g>
+<path d="M40 550h560M40 586h560M40 622h560" stroke="#d6e4e4"/>
+<text x="58" y="539">Giấy in A4 80gsm</text><text x="58" y="575">Bút bi xanh 0.5mm</text><text x="58" y="611">Sổ tay văn phòng A5</text>
+<text x="270" y="539">Ram</text><text x="270" y="575">Cây</text><text x="270" y="611">Quyển</text>
+<text x="350" y="539">2</text><text x="350" y="575">4</text><text x="350" y="611">1</text>
+<text x="425" y="539">65.000</text><text x="425" y="575">12.500</text><text x="425" y="611">45.000</text>
+<g text-anchor="end"><text x="585" y="539">130.000</text><text x="585" y="575">50.000</text><text x="585" y="611">45.000</text>
+<text x="585" y="673">225.000</text><text x="585" y="699">22.500</text><text x="585" y="735" font-weight="bold">247.500 ₫</text></g>
+<text x="55" y="673">Chuyển khoản</text><text x="305" y="673">Cộng tiền hàng</text><text x="305" y="699">Thuế GTGT (10%)</text><text x="305" y="735" font-weight="bold">TỔNG TIỀN THANH TOÁN</text>
+<text x="320" y="809" fill="#b43838" text-anchor="middle">HÓA ĐƠN GIẢ LẬP CHO KIỂM THỬ PHẦN MỀM</text>
+</g></svg>

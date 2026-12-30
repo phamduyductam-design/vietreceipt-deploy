@@ -15,7 +15,10 @@ if (value) {
   api = url.origin;
 } else console.warn('Chưa đặt OCR_API_URL. Giao diện sẽ thông báo chưa kết nối.');
 await mkdir('dist', {recursive: true});
-for (const name of ['index.html','app.js','style.css','mark.svg']) {
+for (const name of ['index.html','app.js','style.css','mark.svg','portal.html','portal.css','portal.js','icons.js','sample.svg','excel.js','jszip.min.js','jszip-LICENSE.markdown','lucide-LICENSE.txt']) {
   await copyFile('web/' + name, 'dist/' + name);
 }
 await writeFile('dist/config.json', JSON.stringify({api}));
+
+await copyFile('web/index.html','dist/classic.html');
+await copyFile('web/portal.html','dist/index.html');
