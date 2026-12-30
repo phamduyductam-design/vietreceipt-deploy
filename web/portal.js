@@ -1,5 +1,5 @@
 const localVersion=({'http://127.0.0.1:4175':'8.7','http://127.0.0.1:4176':'8.8'})[location.origin]
-const $=s=>document.querySelector(s), fmt=n=>Number(n).toLocaleString('vi-VN'), money=n=>fmt(n)+' ₫', esc=x=>String(x??'').replace(/[&<>"']/g,c=>`&#${c.charCodeAt(0)};`)
+const $=s=>document.querySelector(s), fmt=n=>Number(n).toLocaleString('vi-VN'), money=n=>n==null||n===''?'—':fmt(n)+' ₫', esc=x=>String(x??'').replace(/[&<>"']/g,c=>`&#${c.charCodeAt(0)};`)
 function icon(n){return `<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">${icons[n].map(([t,a])=>`<${t} ${Object.entries(a).map(([k,v])=>`${k}="${v}"`).join(' ')}/>`).join('')}</svg>`}
 const nav=['Tổng quan','Nhận diện','Hóa đơn','Cửa hàng','Báo cáo','Cần kiểm tra'], ic=['LayoutDashboard','ScanLine','ReceiptText','Store','ChartColumn','FileWarning']
 const groups=['Mua sắm','Ăn uống','Văn phòng','Sức khỏe','Di chuyển','Khác'],colors=['#0aad8c','#4286ef','#faac42','#9067dd','#ec748d','#92a5b4']
@@ -82,11 +82,12 @@ function editor(){
  ${localVersion&&!notice&&!r.warning?'<p class="alert">Header V'+localVersion+' trên máy · Tải ảnh để thử. Sản phẩm và thanh toán nhập thủ công.</p>':''}<h3>Thông tin hóa đơn</h3><div class="form">${input('name','Đơn vị bán','text',true)+input('tax','Mã số thuế')+input('number','Số hóa đơn')+input('date','Ngày lập','date')+input('address','Địa chỉ','text',true)+input('time','Giờ lập','time')+input('buyerTax','MST bên mua')}${input('buyer','Người mua')+input('cashier','Nhân viên')+input('phone','Điện thoại')+input('email','Email','email',true)+input('template','Mẫu số')}</div>
  <div class="row"><h3>Sản phẩm · ${r.items.length}</h3>${button('line','Thêm dòng','Plus','link')}</div>
  ${table('Tên sản phẩm|ĐVT|SL|Đơn giá|Thành tiền|',r.items.map((a,i)=>`<tr>${['product_name','unit','quantity','unit_price','amount'].map((k,j)=>`<td><input aria-label="${k}" class="item it${j}" data-line="${i}" data-key="${k}" type="${j>1?'number':'text'}" step="any" value="${esc(a[k])}"></td>`).join('')}<td>${button('remove'+i,'Xóa dòng','X','tiny')}</td></tr>`).join(''))}
- <h3>Thanh toán</h3><div class="form">${input('rate','Thuế suất (%)','number')+input('vat','Thuế GTGT (₫)','number')+input('total','Tổng thanh toán (₫)','number')}</div><p class="grand pad" id="check"></p></div><div class="row pad actions">${queue.length>1?button('back','Ảnh trước','ChevronLeft','tiny')+(pos+1)+'/'+queue.length+button('forward','Ảnh sau','ChevronRight','tiny'):''}<div class="spacer"></div>${button('draft','Lưu nháp','Save')}${button('save','Xác nhận & lưu','Check','primary')}</div></section></div>`
+ <h3>Thanh toán</h3>${r.paymentInfo?'<p>'+esc(r.paymentInfo)+'</p>':''}<div class="form">${input('rate','Thuế suất (%)','number')+input('vat','Thuế GTGT (₫)','number')+input('total','Tổng thanh toán (₫)','number')}</div><p class="grand pad" id="check"></p></div><div class="row pad actions">${queue.length>1?button('back','Ảnh trước','ChevronLeft','tiny')+(pos+1)+'/'+queue.length+button('forward','Ảnh sau','ChevronRight','tiny'):''}<div class="spacer"></div>${button('draft','Lưu nháp','Save')}${button('save','Xác nhận & lưu','Check','primary')}</div></section></div>`
 }
 function check(){
  if(!$('#check'))return
  const r=current,amt=sum(r.items,'amount'),has=r.items.length&&r.items.every(i=>i.amount!=null&&i.amount!=='')
+ if(r.total==null||r.total===''){$('#check').textContent='Chưa có tổng thanh toán · Kiểm tra ảnh gốc hoặc nhập tay';return}
  $('#check').textContent='Tổng thanh toán  '+money(r.total)+(has&&r.total!==''&&r.vat!==''?(amt+Number(r.vat)+Number(r.adjust||0)===Number(r.total)?' · Khớp số tiền':' · Cần đối chiếu tiền hàng, thuế và phụ phí'):' · Chưa đủ dữ liệu đối chiếu')
 }
 function boxes(){
@@ -118,7 +119,10 @@ async function upload(files){
  if(!res.ok){if(local&&res.status===422)throw Error('Không trích được Header. Thử ảnh rõ phần đầu hóa đơn.');if(res.status===401){token='';notice='Kiểm tra mã truy cập OCR và phiên đăng nhập Vercel. Chọn lại ảnh để thử lại.';break}throw Error('HTTP '+res.status)}
  const payload=await res.json(),x=payload.receipt??payload,h=x.header||{},t=x.footer||{}
  if(!x.header&&!x.items&&!x.footer)throw Error('Phản hồi không có dữ liệu hóa đơn.')
- Object.assign(queue[i],{name:h.seller_name||'',address:h.seller_address,tax:String(h.seller_tax_id??''),phone:h.phone||h.contact_phone,email:h.contact_email,buyer:h.buyer_name,buyerTax:h.buyer_tax_id,cashier:h.cashier_name,template:h.invoice_template_number,number:h.receipt_id||h.invoice_number,symbol:h.invoice_symbol,date:(h.date||h.invoice_date||'').slice(0,10),time:h.time,items:x.items||[],method:t.payment_method,total:t.total_amount??'',vat:t.vat??'',rate:t.tax_rate,adjust:(t.service_charge||0)-(t.discount||0),regions:x.regions,warning:[local?'Header V'+localVersion+' ·':'',x.status==='partial'&&!local?'Nhận diện chưa đầy đủ.':'',...(x.warnings||[]),...(x.validation?.warnings||[])].filter(Boolean).join(' ')})
+ const evidence=[['Tiền hàng',t.subtotal],['Khách trả',t.customer_paid??t.cash_paid],['Tiền thừa',t.change]].filter(([,v])=>Number.isFinite(v)).map(([label,v])=>label+' '+money(v))
+ const missing=x.footer_status==='NO_FOOTER'||(x.warnings||[]).includes('NO_FOOTER_EVIDENCE')
+ if(!local&&t.total_amount==null)evidence.push(missing&&!evidence.length?'Chưa xác định được vùng thanh toán. Thử ảnh rõ toàn bộ phần cuối hóa đơn.':'Chưa đọc được tổng thanh toán đáng tin cậy.')
+ Object.assign(queue[i],{paymentInfo:evidence.join(' · '),name:h.seller_name||'',address:h.seller_address,tax:String(h.seller_tax_id??''),phone:h.phone||h.contact_phone,email:h.contact_email,buyer:h.buyer_name,buyerTax:h.buyer_tax_id,cashier:h.cashier_name,template:h.invoice_template_number,number:h.receipt_id||h.invoice_number,symbol:h.invoice_symbol,date:(h.date||h.invoice_date||'').slice(0,10),time:h.time,items:x.items||[],method:t.payment_method,total:t.total_amount??'',vat:t.vat??t.tax_amount??'',rate:t.tax_rate,adjust:(t.service_charge||0)-(t.discount||0),regions:x.regions,warning:[local?'Header V'+localVersion+' ·':'',x.status==='partial'&&!local?'Nhận diện chưa đầy đủ.':'',...(x.warnings||[]),...(x.validation?.warnings||[])].filter(Boolean).join(' ')})
  }catch(e){queue[i].warning='Chưa đọc được ảnh. '+e.message}
  }
  if(token||local)notice=''

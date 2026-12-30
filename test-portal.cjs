@@ -14,6 +14,10 @@ const {chromium}=require('playwright'),fs=require('node:fs'),path=require('node:
  if(url.pathname==='/config.json')return r.fulfill({json:preview?JSON.parse(fs.readFileSync('dist/config.json','utf8')):{api:'https://ocr.test'}})
  if(url.href===(preview?site+'/preview-ocr/predict':'https://ocr.test/predict')){
   assert.equal(r.request().headers().authorization,'Bearer test-only-00000000')
+  if(requests>=2&&(!process.env.FIXTURE||requests>=3)){
+   const k=requests++-(process.env.FIXTURE?3:2)
+   return r.fulfill({json:{receipt:{header:{seller_name:'Test'+k},footer:k===0?{}:k===1?{subtotal:651000}:{total_amount:0},warnings:k===0?['NO_FOOTER_EVIDENCE']:[]}}})
+  }
   requests++
   if(requests===3&&process.env.FIXTURE)return r.fulfill({json:JSON.parse(fs.readFileSync(process.env.FIXTURE,'utf8'))})
   if(requests===2)return r.fulfill({status:422,json:{detail:'test'}})
@@ -56,6 +60,15 @@ const {chromium}=require('playwright'),fs=require('node:fs'),path=require('node:
  await act('go1');await p.locator('#files').setInputFiles(file)
  await p.waitForFunction(()=>document.querySelector('[data-field=name]')?.value==='Co.opFood BD CC Samsora Riverside')
  assert.ok(await field('address').inputValue())
+ }
+ await act('go1')
+ for(let k=0;k<3;k++){
+  await p.locator('#files').setInputFiles(file)
+  if(preview){await p.fill('#access','test-only-00000000');await p.click('dialog .primary')}
+  await p.waitForFunction(k=>document.querySelector('[data-field=name]')?.value==='Test'+k,k)
+  assert.equal(await field('total').inputValue(),k===2?'0':'')
+  assert.match(await p.locator('#check').textContent(),k===2?/0 ₫/:/Chưa có tổng/)
+  if(k<2)assert.match(await p.locator('body').textContent(),k===0?/Chưa xác định được vùng thanh toán/:/Tiền hàng 651.000 ₫/)
  }
  await act('mode')
  await p.setViewportSize({width:390,height:844})
