@@ -71,6 +71,7 @@ def dispatch(action, **args):
         return kie().predict(args["document"])
     if action == "header":
         blocks = args["blocks"]
+        original = [dict(b) for b in blocks]
         changes = []
         if (path("header_ocr") / "checkpoint.pth").is_file():
             from PIL import Image
@@ -94,7 +95,18 @@ def dispatch(action, **args):
                     )
                     block["text"] = reading["text"]
         document = header_document(blocks)
-        return dict(document=document, changes=changes, prediction=kie().predict(document))
+        prediction = kie().predict(document)
+        payload = dict(document=document, changes=changes, prediction=prediction)
+        if changes:
+            try:
+                from .header88.runtime import enhance
+                with Image.open(args["image"]) as page:
+                    updated, info = enhance(page.convert("RGB"), header_document(original), prediction, rec)
+                payload.update(prediction=updated, header88=info)
+            except Exception:
+                traceback.print_exc()
+                payload["header88"] = {"fallback": True}
+        return payload
     if action == "header_reader":
         document = header_document(args["blocks"])
         return dict(document=document, prediction=kie().predict(document))
