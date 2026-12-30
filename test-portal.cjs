@@ -46,7 +46,7 @@ const {chromium}=require('playwright'),fs=require('node:fs'),path=require('node:
  let file={name:'test.png',mimeType:'image/png',buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRuoAAAAASUVORK5CYII=','base64')}
  await p.locator('#files').setInputFiles([file,{...file,name:'bad.png'}])
  if(preview)assert.match(await p.locator('dialog[open]').textContent(),/lịch sử chung/)
- await p.fill('#access','test-only-00000000');await p.click('dialog .primary')
+ await p.fill('#access','test-only-00000000');await p.press('#access','Enter');await p.waitForSelector('dialog',{state:'hidden'});assert.doesNotMatch(await p.locator('body').innerText(),/Chưa có mã truy cập/)
  await p.waitForFunction(()=>document.querySelector('[data-field=name]')?.value==='Cửa hàng A')
  assert.equal(await field('number').inputValue(),'00021')
  await shot('edit');await act('forward');assert.match(await p.locator('.alert').textContent(),/422/)
@@ -69,6 +69,14 @@ const {chromium}=require('playwright'),fs=require('node:fs'),path=require('node:
   assert.equal(await field('total').inputValue(),k===2?'0':'')
   assert.match(await p.locator('#check').textContent(),k===2?/0 ₫/:/Chưa có tổng/)
   if(k<2)assert.match(await p.locator('body').textContent(),k===0?/Chưa xác định được vùng thanh toán/:/Tiền hàng 651.000 ₫/)
+ }
+ if(preview){
+  const before=requests
+  await p.locator('#files').setInputFiles(file)
+  await p.fill('#access','test-only-00000000')
+  await p.click('dialog [value=cancel]')
+  await p.getByText(/Chưa có mã truy cập/).waitFor()
+  assert.equal(requests,before)
  }
  await act('mode')
  await p.setViewportSize({width:390,height:844})

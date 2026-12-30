@@ -202,7 +202,8 @@ function example(){
 }
 function accessCode(preview){
  const d=$('dialog')
- d.innerHTML=`<form method="dialog"><h2>Kết nối OCR</h2><p>${preview?'Bản xem trước dùng OCR đang chạy trên Modal của nhóm. Ảnh sẽ được gửi qua Vercel. Kết quả có thể được lưu vào lịch sử chung. Chỉ chọn hóa đơn thử nghiệm được phép chia sẻ.':'Ảnh sẽ được gửi đến '+esc(api)+'.'} Mã truy cập chỉ giữ trong bộ nhớ của trang này.</p><label>Mã truy cập <input id="access" autofocus type="password" autocomplete="off" minlength="13" required></label><p class="row"><button value="cancel" formnovalidate>Hủy</button><button class="primary" value="ok">Nhận diện</button></p></form>`
+ d.innerHTML=`<form method="dialog"><h2>Kết nối OCR</h2><p>${preview?'Bản xem trước dùng OCR đang chạy trên Modal của nhóm. Ảnh sẽ được gửi qua Vercel. Kết quả có thể được lưu vào lịch sử chung. Chỉ chọn hóa đơn thử nghiệm được phép chia sẻ.':'Ảnh sẽ được gửi đến '+esc(api)+'.'} Mã truy cập chỉ giữ trong bộ nhớ của trang này.</p><label>Mã truy cập <input id="access" autofocus type="password" autocomplete="off" minlength="13" required></label><p class="row"><button type="button" value="cancel">Hủy</button><button class="primary" value="ok">Nhận diện</button></p></form>`
+ d.querySelector('[value=cancel]').onclick=()=>d.close('cancel')
  d.returnValue=''
  d.showModal()
  return new Promise(resolve=>d.addEventListener('close',()=>{let code=d.returnValue==='ok'?$('#access').value.trim():'';d.replaceChildren();resolve(code)},{once:true}))
