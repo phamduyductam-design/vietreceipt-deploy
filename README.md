@@ -1,5 +1,9 @@
 # VietReceipt
 
+Trang chủ mở [portal quản lý hóa đơn](https://vietreceipt-deploy.vercel.app/) với dữ liệu mẫu ở lần đầu. Chọn **Thêm hóa đơn** rồi **Tải ảnh lên** để dùng OCR thật. Chỉ lưu các hóa đơn đã chỉnh sửa trên trình duyệt hiện tại. Mở [giao diện cũ](https://vietreceipt-deploy.vercel.app/classic.html) để tải kết quả OCR gốc theo ảnh. Xem [Header V8.8](docs/portal-header-v88.md) để kiểm tra tài nguyên tùy chọn.
+
+Khi triển khai thủ công từ mã đã commit, đặt `$env:GITHUB_SHA = git rev-parse HEAD` trước lệnh deploy Modal. Trường `revision` tại `/health` cho phép so sánh phiên bản backend với commit GitHub. GitHub Actions tự cung cấp biến này.
+
 Đọc hóa đơn JPEG, PNG bằng trình duyệt và xuất JSON, Excel, ảnh vùng nhận diện. Giao diện chạy trên Vercel. FastAPI nhận ảnh và gọi bộ xử lý OCR trên Modal. Có thể tự chạy bằng Docker x86-64. Trình duyệt gửi ảnh trực tiếp đến máy chủ này để giữ nguyên ảnh đầu vào, tối đa 30 MiB.
 
 **Cần cả hai dịch vụ để nhận diện.** Repo chứa mã ứng dụng. Các gói model riêng, ảnh người dùng và khóa truy cập được giữ ngoài Git. Bản Docker CPU sử dụng PaddleOCR, Tesseract, VietOCR, TATR và Header KIE. Gói OCR vượt [giới hạn kích thước thông thường của Vercel Functions](https://vercel.com/docs/functions/limitations).

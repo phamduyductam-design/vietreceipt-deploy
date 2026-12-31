@@ -282,6 +282,11 @@ class Pipeline:
                 raise ValueError("Không có vùng Header có chữ.")
             payload = manager.call("header", blocks=blocks, image=img)
             debug["header"] = payload
+            info = payload.get("header88", {})
+            if info.get("fallback"):
+                warnings.append("Header V8.8 không khả dụng, đã giữ kết quả KIE gốc.")
+            if info.get("review"):
+                warnings.append("Đối chiếu với ảnh gốc các trường Header đã sửa: " + ", ".join(info["review"]))
             out["header"].update(schema.header(payload["prediction"]))
             recovery_keys = (
                 "phone",

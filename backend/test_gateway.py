@@ -36,6 +36,14 @@ def test_public_endpoints(setup):
     assert result.headers["cache-control"] == "no-store"
 
 
+def test_health_revision(setup, monkeypatch):
+    client, _, _ = setup
+    monkeypatch.setenv("VIETRECEIPT_REVISION", "a" * 40)
+    assert client.get("/health").json() == {"ready": True, "revision": "a" * 40}
+    monkeypatch.setenv("VIETRECEIPT_REVISION", "not-a-commit")
+    assert client.get("/health").json() == {"ready": True}
+
+
 def test_access(setup):
     client, origin, headers = setup
     for token in ("", "Bearer wrong"):

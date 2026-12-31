@@ -66,6 +66,9 @@ def create_app(predict, lifespan=None):
 
     @app.get("/health")
     def health():
+        revision = os.getenv("VIETRECEIPT_REVISION", "")
+        if len(revision) == 40 and all(c in "0123456789abcdef" for c in revision):
+            return {"ready": True, "revision": revision}
         return {"ready": True}
 
     @app.post("/predict")

@@ -97,7 +97,7 @@ def recognize(data: bytes, filename: str):
 
 @app.function(
     image=web_image,
-    env={"WEB_ORIGIN": origin},
+    env={"WEB_ORIGIN": origin, "VIETRECEIPT_REVISION": os.getenv("GITHUB_SHA", "")},
     secrets=[
         modal.Secret.from_name("vietreceipt-access", required_keys=["OCR_ACCESS_CODE"])
     ],
